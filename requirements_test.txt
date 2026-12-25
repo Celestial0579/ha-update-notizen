@@ -1,3 +1,6 @@
 # Feste Fassung, damit jeder CI-Lauf dieselbe nutzt. Sie legt auch die Home-Assistant-Fassung der
 # Tests fest, die nicht älter sein darf als die Mindestfassung in hacs.json. Dependabot hebt sie an.
 pytest-homeassistant-custom-component==0.13.375
+# habluetooth in der Fassung aus package_constraints.txt der getesteten Home-Assistant-Fassung: Der Testbaukasten
+# lässt sie offen, und ab 10.0 fehlt eine Funktion, die er ersetzt.
+habluetooth==7.1.2

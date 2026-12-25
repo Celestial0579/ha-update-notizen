@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+from aiohasupervisor import SupervisorError
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 import pytest
@@ -20,20 +22,42 @@ PROTOKOLL = "# Changelog\n## 1.2.15\n- neu\n## 1.2.10\n- mittel\n## v1.2.1\n- al
 RELEASE = "https://api.github.com/repos/o/r/releases/tags/v2"
 
 
-@pytest.mark.usefixtures("socket_enabled")
-async def test_aenderungsprotokoll_an_der_richtigen_fassung(hass: HomeAssistant, aiohttp_server, monkeypatch) -> None:
-    from aiohttp import web
+def _supervisor(**abruf) -> tuple[SimpleNamespace, AsyncMock]:
+    """Ersatz für den Supervisor-Client von Home Assistant."""
+    protokoll = AsyncMock(**abruf)
+    return SimpleNamespace(store=SimpleNamespace(addon_changelog=protokoll)), protokoll
 
-    app = web.Application()
-    async def protokoll(_request: web.Request) -> web.Response:
-        return web.Response(text=PROTOKOLL)
 
-    app.router.add_get("/addons/{slug}/changelog", protokoll)
-    server = await aiohttp_server(app)
+async def test_aenderungsprotokoll_an_der_richtigen_fassung(hass: HomeAssistant, monkeypatch) -> None:
+    # Ein Token in der Umgebung darf keinen eigenen Aufruf über TCP mehr auslösen.
     monkeypatch.setenv("SUPERVISOR_TOKEN", "t")
-    monkeypatch.setenv("SUPERVISOR", f"127.0.0.1:{server.port}")
-    text = await quellen.addon_aenderungen(async_get_clientsession(hass), "x", "1.2.1")
+    hass.config.components.add("hassio")
+    client, protokoll = _supervisor(return_value=PROTOKOLL)
+    with (
+        patch.object(quellen, "get_supervisor_client", return_value=client),
+        patch.object(quellen, "_holen", AsyncMock()) as holen,
+    ):
+        text = await quellen.addon_aenderungen(hass, "x", "1.2.1")
     assert "1.2.10" in text and "- alt" not in text
+    protokoll.assert_awaited_once_with("x")
+    holen.assert_not_awaited()
+
+
+async def test_aenderungsprotokoll_ohne_supervisor(hass: HomeAssistant) -> None:
+    with patch.object(quellen, "get_supervisor_client") as client:
+        assert await quellen.addon_aenderungen(hass, "x", "1.2.1") is None
+    client.assert_not_called()
+
+
+async def test_supervisor_fehler_bricht_den_abruf_nicht_ab(hass: HomeAssistant) -> None:
+    hass.config.components.add("hassio")
+    eintrag = MockConfigEntry(domain=DOMAIN)
+    eintrag.add_to_hass(hass)
+    _update(hass, "update.mosquitto", "hassio", "core_mosquitto_version_latest")
+    client, _ = _supervisor(side_effect=SupervisorError("weg"))
+    with patch.object(quellen, "get_supervisor_client", return_value=client):
+        antwort = (await Sammler(hass, eintrag).async_notizen())["updates"]
+    assert antwort["update.mosquitto"]["quelle"] == "fehler: SupervisorFehler"
 
 
 def test_uebersprungene_hauptversionen() -> None:

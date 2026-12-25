@@ -1,6 +1,7 @@
 {
   "domain": "update_notizen",
   "name": "Update-Notizen",
+  "after_dependencies": ["hassio"],
   "categories": ["computers_network.monitoring"],
   "codeowners": ["@Celestial0579"],
   "config_flow": true,

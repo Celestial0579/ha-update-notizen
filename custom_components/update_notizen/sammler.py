@@ -177,7 +177,7 @@ class Sammler:
             if plattform == "hassio" and kennung == CORE_KENNUNG:
                 return await self._core(sitzung, update, integrationen, laenge), "github+blog"
             if plattform == "hassio" and kennung.endswith("_version_latest") and kennung not in SYSTEM_KENNUNGEN:
-                text = await quellen.addon_aenderungen(sitzung, kennung[: -len("_version_latest")], update["installiert"])
+                text = await quellen.addon_aenderungen(self.hass, kennung[: -len("_version_latest")], update["installiert"])
                 if text:
                     return quellen.kuerzen(text, laenge), "supervisor"
             if update["url"].startswith("https://github.com/"):
@@ -186,7 +186,7 @@ class Sammler:
                     return quellen.kuerzen(text, laenge), "github"
         except quellen.GithubGesperrt as err:
             return "", f"fehler: {err}"
-        except (aiohttp.ClientError, TimeoutError, ValueError) as err:
+        except (aiohttp.ClientError, TimeoutError, ValueError, quellen.SupervisorFehler) as err:
             _LOGGER.debug("Notizen für %s nicht abrufbar: %s", update["entity_id"], err)
             return "", f"fehler: {type(err).__name__}"
         return "", "keine"

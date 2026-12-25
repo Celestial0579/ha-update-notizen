@@ -13,13 +13,17 @@ from __future__ import annotations
 
 import html
 import json
-import os
 from pathlib import Path
 import re
 import time
 from urllib.parse import quote, unquote
 
+from aiohasupervisor import SupervisorError
 import aiohttp
+
+from homeassistant.components.hassio import get_supervisor_client
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.hassio import is_hassio
 
 FASSUNG = json.loads(Path(__file__).with_name("manifest.json").read_text(encoding="utf-8"))["version"]
 USER_AGENT = f"HomeAssistant-update_notizen/{FASSUNG} (+https://github.com/Celestial0579/ha-update-notizen)"
@@ -31,6 +35,10 @@ class GithubGesperrt(Exception):
     def __init__(self, bis: float) -> None:
         super().__init__(f"GitHub-Ratenlimit bis {time.strftime('%H:%M', time.localtime(bis))}")
         self.bis = bis
+
+
+class SupervisorFehler(Exception):
+    """Der Supervisor hat das Änderungsprotokoll nicht geliefert."""
 
 
 def _sperre_bis(kopf) -> float:
@@ -96,15 +104,16 @@ async def github_release(sitzung: aiohttp.ClientSession, url: str) -> str | None
     return str(daten.get("body") or "")
 
 
-async def addon_aenderungen(sitzung: aiohttp.ClientSession, slug: str, installiert: str) -> str | None:
+async def addon_aenderungen(hass: HomeAssistant, slug: str, installiert: str) -> str | None:
     """Neue Einträge im Änderungsprotokoll eines Add-ons (oberhalb der installierten Fassung)."""
-    token = os.environ.get("SUPERVISOR_TOKEN")
-    if not token:
+    if not is_hassio(hass):
         return None
-    text = await _holen(
-        sitzung, f"http://{os.environ.get('SUPERVISOR', 'supervisor')}/addons/{slug}/changelog",
-        {"Authorization": f"Bearer {token}"},
-    )
+    # Nur über den Client von Home Assistant: Eigene Aufrufe mit SUPERVISOR_TOKEN über TCP meldet der
+    # Supervisor als veraltet.
+    try:
+        text = await get_supervisor_client(hass).store.addon_changelog(slug)
+    except SupervisorError as err:
+        raise SupervisorFehler(str(err)) from err
     zeilen = text.splitlines()
     if installiert:
         # Die Fassung als ganzes Wort: „1.2.1“ steckt nicht in „1.2.10“ oder „11.2.1“.

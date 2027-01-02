@@ -11,3 +11,6 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # gehört zur Home-Assistant-Fassung der Tests und wird nur zusammen mit ihr angehoben
+    ignore:
+      - dependency-name: "habluetooth"
